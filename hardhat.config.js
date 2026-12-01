@@ -1,11 +1,9 @@
-import { defineConfig } from "hardhat/config";
-
-export default defineConfig({
+export default {
   solidity: "0.8.28",
   networks: {
-    localhost: {
+    sepolia: {
       type: "http",
-      url: "http://127.0.0.1:8545",
+      url: process.env.SEPOLIA_RPC_URL || "https://rpc.sepolia.org",
     },
   },
-});
+};

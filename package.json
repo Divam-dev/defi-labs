@@ -1,27 +1,20 @@
 {
-  "name": "moiseienko-defi-lab3",
+  "name": "moiseienko-defi-lab4",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24.0.0" },
   "scripts": {
     "compile": "hardhat build",
-    "chain": "hardhat node --hostname 127.0.0.1",
-    "deploy": "hardhat run scripts/deploy.js --network localhost",
-    "swap": "hardhat run scripts/swap.js --network localhost",
-    "backend": "node server.js",
-    "dev": "vite --host 127.0.0.1",
-    "build": "vite build"
+    "check": "node --env-file=.env scripts/check.js",
+    "deploy": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/deploy.js --network sepolia",
+    "integrate": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/integrate.js --network sepolia"
   },
   "dependencies": {
-    "ethers": "^6.17.0",
-    "express": "^5.1.0",
-    "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "@openzeppelin/contracts": "5.0.2",
+    "@uniswap/v2-periphery": "1.1.0-beta.0",
+    "ethers": "6.17.0"
   },
   "devDependencies": {
-    "@openzeppelin/contracts": "5.0.2",
-    "hardhat": "^3.0.0",
-    "solc": "0.8.34",
-    "vite": "^7.3.0"
+    "hardhat": "3.0.0",
+    "solc": "0.8.34"
   }
 }
