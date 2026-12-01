@@ -1,23 +1,27 @@
 {
-  "name": "moiseienko-defi-lab2",
-  "version": "1.0.0",
+  "name": "moiseienko-defi-lab3",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13.0" },
+  "engines": { "node": ">=24.0.0" },
   "scripts": {
-    "build": "hardhat build",
-    "simulate": "hardhat run scripts/simulate_trade.js",
-    "test": "hardhat test",
-    "typecheck": "tsc --noEmit"
+    "compile": "hardhat build",
+    "chain": "hardhat node --hostname 127.0.0.1",
+    "deploy": "hardhat run scripts/deploy.js --network localhost",
+    "swap": "hardhat run scripts/swap.js --network localhost",
+    "backend": "node server.js",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build"
   },
-  "dependencies": { "@openzeppelin/contracts": "5.6.1" },
+  "dependencies": {
+    "ethers": "^6.17.0",
+    "express": "^5.1.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
   "devDependencies": {
-    "hardhat": "3.22.0",
-    "@nomicfoundation/hardhat-ethers": "4.2.2",
-    "@nomicfoundation/hardhat-mocha": "4.0.1",
-    "ethers": "6.17.0",
-    "mocha": "^12.0.0",
-    "typescript": "~5.9.3",
-    "@types/node": "^24.0.0"
+    "@openzeppelin/contracts": "5.0.2",
+    "hardhat": "^3.0.0",
+    "solc": "0.8.34",
+    "vite": "^7.3.0"
   }
 }

@@ -8,6 +8,8 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 contract DexPool is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
+    event Swap(address indexed trader, uint256 amountIn, uint256 amountOut);
+
     IERC20 public immutable tokenA;
     IERC20 public immutable tokenB;
     uint256 public reserveA;
@@ -50,5 +52,6 @@ contract DexPool is ReentrancyGuard {
         reserveB -= amountOut;
         tokenA.safeTransferFrom(msg.sender, address(this), amountIn);
         tokenB.safeTransfer(msg.sender, amountOut);
+        emit Swap(msg.sender, amountIn, amountOut);
     }
 }
