@@ -1,16 +1,13 @@
 {
-  "name": "moiseienko-defi-lab4",
+  "name": "moiseienko-defi-lab5",
   "private": true,
   "type": "module",
   "scripts": {
     "compile": "hardhat build",
-    "check": "node --env-file=.env scripts/check.js",
-    "deploy": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/deploy.js --network sepolia",
-    "integrate": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/integrate.js --network sepolia"
+    "simulate": "hardhat run scripts/simulate.js"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.0.2",
-    "@uniswap/v2-periphery": "1.1.0-beta.0",
     "ethers": "6.17.0"
   },
   "devDependencies": {
