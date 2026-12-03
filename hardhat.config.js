@@ -5,9 +5,5 @@ export default {
       type: "http",
       url: process.env.SEPOLIA_RPC_URL || "https://rpc.sepolia.org",
     },
-    arbitrumSepolia: {
-      type: "http",
-      url: process.env.ARBITRUM_SEPOLIA_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc",
-    },
   },
 };

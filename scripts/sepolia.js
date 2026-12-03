@@ -2,28 +2,18 @@ import assert from "node:assert/strict";
 import { JsonRpcProvider, Wallet } from "ethers";
 
 export const DEPLOYMENT_URL = new URL("../deployment.json", import.meta.url);
+export const SEPOLIA_CHAIN_ID = 11155111n;
+export const GOV_TOKEN = "0xffb9Ea58148eF70bFf3bCD12c6fC0EeCf9C15d48"; // MoiseienkoCoin (MSC) з ЛР4
 
-export const SEPOLIA = {
-  chainId: 11155111n,
-  selector: 16015286601757825753n,
-  router: "0x0BF3dE8c5D3e8A2B34D2BEeB17ABfCeBaf363A59",
-  link: "0x779877A7B0D9E8603169DdbD7836e478b4624789",
-};
-
-export const ARBITRUM_SEPOLIA = {
-  chainId: 421614n,
-  selector: 3478487238524512106n,
-  router: "0x2a9C5afB0d0e4BAb2BCdaE109EC4b0c4Be15a165",
-};
-
-export async function connectChain(rpcUrl, expectedChainId) {
+export async function connectSepolia() {
+  const rpcUrl = process.env.SEPOLIA_RPC_URL?.trim();
   const privateKey = process.env.PRIVATE_KEY?.trim();
-  if (!rpcUrl || !privateKey) throw new Error("Заповніть RPC URL та PRIVATE_KEY у .env");
+  if (!rpcUrl || !privateKey) throw new Error("Заповніть SEPOLIA_RPC_URL та PRIVATE_KEY у .env");
 
-  const provider = new JsonRpcProvider(rpcUrl, Number(expectedChainId), { cacheTimeout: -1 });
+  const provider = new JsonRpcProvider(rpcUrl, Number(SEPOLIA_CHAIN_ID), { cacheTimeout: -1 });
   const net = await provider.getNetwork();
-  if (net.chainId !== expectedChainId) {
-    throw new Error(`Очікувався chainId ${expectedChainId}, отримано ${net.chainId}`);
+  if (net.chainId !== SEPOLIA_CHAIN_ID) {
+    throw new Error(`Очікувався chainId Sepolia (11155111), отримано ${net.chainId}`);
   }
   const wallet = new Wallet(privateKey, provider);
   return { provider, wallet, address: await wallet.getAddress() };
@@ -47,7 +37,5 @@ export async function waitUntil(fn, label, tries = 15, delayMs = 2000) {
   throw new Error(`Таймаут очікування стану в мережі: ${label}`);
 }
 
-export const sepoliaTxUrl = (h) => `https://sepolia.etherscan.io/tx/${h}`;
-export const arbTxUrl = (h) => `https://sepolia.arbiscan.io/tx/${h}`;
-export const ccipMsgUrl = (id) => `https://ccip.chain.link/msg/${id}`;
-export const ccipTxUrl = (h) => `https://ccip.chain.link/tx/${h}`;
+export const txUrl = (hash) => `https://sepolia.etherscan.io/tx/${hash}`;
+export const addrUrl = (addr) => `https://sepolia.etherscan.io/address/${addr}`;

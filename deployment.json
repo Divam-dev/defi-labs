@@ -1,25 +1,20 @@
 {
+  "network": "sepolia",
+  "chainId": 11155111,
   "deployer": "0x54cfC025fc28E0BBB157C02c98e87A1756716960",
-  "sepolia": {
-    "chainId": 11155111,
-    "selector": "16015286601757825753",
-    "router": "0x0BF3dE8c5D3e8A2B34D2BEeB17ABfCeBaf363A59",
-    "link": "0x779877A7B0D9E8603169DdbD7836e478b4624789",
-    "messenger": "0x8C3c9C21D2106c72faAD75f402567EB4e5285564",
-    "deployTx": "0x6d51e4e822af25f39b25624b1e92953887751eca1ffff129fe25e021177691a9"
+  "governanceToken": "0xffb9Ea58148eF70bFf3bCD12c6fC0EeCf9C15d48",
+  "dao": "0x6A53Bc585DAA2E904B8Bb4D08B7760a608f69Ad1",
+  "mockProtocol": "0xDF74a3D8E7f9c60a2a14efc8339e714952637FE1",
+  "deployTxs": {
+    "dao": "0xdf5e85c5dd462fd4cb838976849385fc05be4e9e9845978368a75dec8d85ed45",
+    "mockProtocol": "0x9c51157dce007068dc0893d674c1c92d7d2af19f4b996d442a6f50c70de659c5",
+    "transferOwnership": "0x83af4d2cc5e95fe6b6f7e3040c24550289e2399bd443b27ba79631378aaed641"
   },
-  "arbitrumSepolia": {
-    "chainId": 421614,
-    "selector": "3478487238524512106",
-    "router": "0x2a9C5afB0d0e4BAb2BCdaE109EC4b0c4Be15a165",
-    "receiver": "0x5EB81A10194B01d56109203043E7269A56434D18",
-    "deployTx": "0xdcdc6d91f3f5afa0aad0b0021e391c8cb4f11a1db8ffb22837388af826209c50"
-  },
-  "lastMessage": {
-    "txHash": "0x42e6e9e3fef646c24fdd4019bd310fcee4fdf6ecf0e0df069eb800ca561e9949",
-    "messageId": "0xef24dcf76b569d7949d18f95f3e043668292aaa38e251823ee6ff779f38c0990",
-    "text": "Hello Arbitrum Sepolia from Moiseienko (Lab 8)!",
-    "feePaidLink": "0.058933915323627738",
-    "blockNumber": 12262907
+  "lastProposal": {
+    "id": 1,
+    "payload": "0x69fe0e2d000000000000000000000000000000000000000000000000000000000000000a",
+    "feeBefore": 1,
+    "feeAfter": 10,
+    "executeTx": "0x026513e39d6017edd3dcdbcc597cd48b39da9b8c9e15546b90e26d8f3fdea24f"
   }
 }
