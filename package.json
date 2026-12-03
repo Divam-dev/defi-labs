@@ -1,17 +1,20 @@
 {
-  "name": "moiseienko-defi-lab5",
+  "name": "moiseienko-defi-lab6",
   "private": true,
   "type": "module",
   "scripts": {
     "compile": "hardhat build",
-    "simulate": "hardhat run scripts/simulate.js"
+    "deploy": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/deploy.js --network sepolia",
+    "open": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/open-position.js --network sepolia",
+    "bot": "node --env-file=.env scripts/bot.js",
+    "crash": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/crash.js --network sepolia"
   },
   "dependencies": {
+    "@chainlink/contracts": "1.2.0",
     "@openzeppelin/contracts": "5.0.2",
     "ethers": "6.17.0"
   },
   "devDependencies": {
-    "hardhat": "3.0.0",
-    "solc": "0.8.34"
+    "hardhat": "3.0.0"
   }
 }

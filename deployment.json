@@ -1,0 +1,13 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "borrower": "0x54cfC025fc28E0BBB157C02c98e87A1756716960",
+  "priceFeed": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
+  "stableCoin": "0x3a32e86d25aeC5dDA69009C8DED67bA666B2B615",
+  "engine": "0xfa02eDe3acF6Ef88fFD166D50C8dad803F398A24",
+  "deployTxs": {
+    "stableCoin": "0xf68ae9bdc2f728eb07a8bc994e28eaafb42c3cd826c771faf49b46d815fd9b0e",
+    "engine": "0x74f25adbcc5f03c13ece7a1a537749fd3d81fa291b09615abe0161f90907ff18",
+    "transferOwnership": "0xeeab69c8586ed3ae12f0e8130e0254dfad98e3785830bbf5a75afbdc48a21ebd"
+  }
+}
