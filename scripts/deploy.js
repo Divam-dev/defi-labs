@@ -2,49 +2,65 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { artifacts } from "hardhat";
 import { ContractFactory, formatEther } from "ethers";
-import { DEPLOYMENT_URL, SEPOLIA_CHAIN_ID, TOKEN_A, TOKEN_B, UNISWAP_V2_ROUTER, connectSepolia, txUrl, waitUntil } from "./sepolia.js";
+import {
+  ARBITRUM_SEPOLIA,
+  DEPLOYMENT_URL,
+  SEPOLIA,
+  arbTxUrl,
+  connectChain,
+  sepoliaTxUrl,
+  waitUntil,
+} from "./networks.js";
 
-const { provider, wallet, address } = await connectSepolia();
+const sep = await connectChain(process.env.SEPOLIA_RPC_URL, SEPOLIA.chainId);
+const arb = await connectChain(
+  process.env.ARBITRUM_SEPOLIA_RPC_URL || "https://sepolia-rollup.arbitrum.io/rpc",
+  ARBITRUM_SEPOLIA.chainId
+);
 
 try {
-  const balance = await provider.getBalance(address);
-  assert.ok(balance > 0n, "Недостатньо Sepolia ETH для газу");
+  const sepBal = await sep.provider.getBalance(sep.address);
+  const arbBal = await arb.provider.getBalance(arb.address);
+  console.log("Deployer:", sep.address);
+  console.log(`Sepolia ETH: ${formatEther(sepBal)} | Arbitrum Sepolia ETH: ${formatEther(arbBal)}`);
+  assert.ok(sepBal > 0n && arbBal > 0n, "Потрібен ETH у Sepolia та Arbitrum Sepolia");
 
-  const vaultArt = await artifacts.readArtifact("AutoCompoundVault");
-  console.log("Deployer:", address, "| Balance:", formatEther(balance), "ETH");
-
-  const contract = await new ContractFactory(vaultArt.abi, vaultArt.bytecode, wallet).deploy(
-    TOKEN_A,
-    TOKEN_B,
-    UNISWAP_V2_ROUTER,
-    "Vault MoiseienkoCoin",
-    "vMSC"
+  console.log("\n=== Step 1: Deploy CrossChainMessenger on Ethereum Sepolia (L1) ===");
+  const msgArt = await artifacts.readArtifact("CrossChainMessenger");
+  const messenger = await new ContractFactory(msgArt.abi, msgArt.bytecode, sep.wallet).deploy(
+    SEPOLIA.router,
+    SEPOLIA.link
   );
-  const tx = contract.deploymentTransaction();
-  console.log(`  [tx] AutoCompoundVault: ${tx.hash}`);
-  const receipt = await tx.wait(1);
-  assert.equal(receipt.status, 1, "Помилка розгортання AutoCompoundVault");
+  const msgTx = messenger.deploymentTransaction();
+  console.log(`  [tx] CrossChainMessenger: ${msgTx.hash}`);
+  const msgRec = await msgTx.wait(1);
+  assert.equal(msgRec.status, 1, "Помилка розгортання CrossChainMessenger");
+  const messengerAddr = await messenger.getAddress();
+  await waitUntil(async () => (await sep.provider.getCode(messengerAddr)) !== "0x", "Messenger code");
+  console.log(`CrossChainMessenger (Sepolia): ${messengerAddr}`);
+  console.log(`Tx: ${sepoliaTxUrl(msgRec.hash)}`);
 
-  const vaultAddr = await contract.getAddress();
-  await waitUntil(async () => (await provider.getCode(vaultAddr)) !== "0x", "AutoCompoundVault");
+  console.log("\n=== Step 2: Deploy CrossChainReceiver on Arbitrum Sepolia (L2) ===");
+  const recArt = await artifacts.readArtifact("CrossChainReceiver");
+  const receiver = await new ContractFactory(recArt.abi, recArt.bytecode, arb.wallet).deploy(
+    ARBITRUM_SEPOLIA.router
+  );
+  const recTx = receiver.deploymentTransaction();
+  console.log(`  [tx] CrossChainReceiver: ${recTx.hash}`);
+  const recRec = await recTx.wait(1);
+  assert.equal(recRec.status, 1, "Помилка розгортання CrossChainReceiver");
+  const receiverAddr = await receiver.getAddress();
+  await waitUntil(async () => (await arb.provider.getCode(receiverAddr)) !== "0x", "Receiver code");
+  console.log(`CrossChainReceiver (Arbitrum Sepolia): ${receiverAddr}`);
+  console.log(`Tx: ${arbTxUrl(recRec.hash)}`);
 
   const deployment = {
-    network: "sepolia",
-    chainId: Number(SEPOLIA_CHAIN_ID),
-    deployer: address,
-    underlyingAsset: TOKEN_A,
-    rewardToken: TOKEN_B,
-    router: UNISWAP_V2_ROUTER,
-    vault: vaultAddr,
-    deployTx: receipt.hash,
+    deployer: sep.address,
+    sepolia: { ...SEPOLIA, chainId: Number(SEPOLIA.chainId), selector: SEPOLIA.selector.toString(), messenger: messengerAddr, deployTx: msgRec.hash },
+    arbitrumSepolia: { ...ARBITRUM_SEPOLIA, chainId: Number(ARBITRUM_SEPOLIA.chainId), selector: ARBITRUM_SEPOLIA.selector.toString(), receiver: receiverAddr, deployTx: recRec.hash },
   };
   writeFileSync(DEPLOYMENT_URL, `${JSON.stringify(deployment, null, 2)}\n`, "utf8");
-
-  console.log(`Vault: ${await contract.name()} (${await contract.symbol()}) -> ${vaultAddr}`);
-  console.log("underlyingAsset (MSC):", await contract.underlyingAsset());
-  console.log("rewardToken (MFT):", await contract.rewardToken());
-  console.log("Router:", await contract.router());
-  console.log("Tx:", txUrl(receipt.hash));
 } finally {
-  provider.destroy();
+  sep.provider.destroy();
+  arb.provider.destroy();
 }

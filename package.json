@@ -1,15 +1,20 @@
 {
-  "name": "moiseienko-defi-lab7",
+  "name": "moiseienko-defi-lab8",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "scripts": {
     "compile": "hardhat build",
     "deploy": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/deploy.js --network sepolia",
-    "lifecycle": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/lifecycle.js --network sepolia"
+    "send": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/send-message.js --network sepolia",
+    "check": "node --env-file=.env node_modules/hardhat/dist/src/cli.js run scripts/check-receiver.js --network arbitrumSepolia"
   },
   "dependencies": {
+    "@chainlink/contracts-ccip": "1.2.1",
     "@openzeppelin/contracts": "5.0.2",
-    "@uniswap/v2-periphery": "1.1.0-beta.0",
     "ethers": "6.17.0"
   },
   "devDependencies": {
