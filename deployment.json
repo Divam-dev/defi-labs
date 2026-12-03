@@ -1,13 +1,10 @@
 {
   "network": "sepolia",
   "chainId": 11155111,
-  "borrower": "0x54cfC025fc28E0BBB157C02c98e87A1756716960",
-  "priceFeed": "0x694AA1769357215DE4FAC081bf1f309aDC325306",
-  "stableCoin": "0x3a32e86d25aeC5dDA69009C8DED67bA666B2B615",
-  "engine": "0xfa02eDe3acF6Ef88fFD166D50C8dad803F398A24",
-  "deployTxs": {
-    "stableCoin": "0xf68ae9bdc2f728eb07a8bc994e28eaafb42c3cd826c771faf49b46d815fd9b0e",
-    "engine": "0x74f25adbcc5f03c13ece7a1a537749fd3d81fa291b09615abe0161f90907ff18",
-    "transferOwnership": "0xeeab69c8586ed3ae12f0e8130e0254dfad98e3785830bbf5a75afbdc48a21ebd"
-  }
+  "deployer": "0x54cfC025fc28E0BBB157C02c98e87A1756716960",
+  "underlyingAsset": "0xffb9Ea58148eF70bFf3bCD12c6fC0EeCf9C15d48",
+  "rewardToken": "0xdfBC007106fc654835Ae81aD6eC9743B4242a16c",
+  "router": "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3",
+  "vault": "0x6A760b9dAF82413783caa0a5e9dbc21EBe253609",
+  "deployTx": "0x12caeb8c2eec4a569fe678118e3e2b287ae860b932961158195eb1a5235e0e9d"
 }

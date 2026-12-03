@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { JsonRpcProvider, Wallet } from "ethers";
 
 export const SEPOLIA_CHAIN_ID = 11155111n;
-export const CHAINLINK_ETH_USD = "0x694AA1769357215DE4FAC081bf1f309aDC325306";
+export const TOKEN_A = "0xffb9Ea58148eF70bFf3bCD12c6fC0EeCf9C15d48"; // MoiseienkoCoin (MSC) з Лаб 4
+export const TOKEN_B = "0xdfBC007106fc654835Ae81aD6eC9743B4242a16c"; // MockFiat (MFT) з Лаб 4
+export const UNISWAP_V2_ROUTER = "0xeE567Fe1712Faf6149d80dA1E6934E354124CfE3";
 export const DEPLOYMENT_URL = new URL("../deployment.json", import.meta.url);
 export const txUrl = hash => `https://sepolia.etherscan.io/tx/${hash}`;
 
