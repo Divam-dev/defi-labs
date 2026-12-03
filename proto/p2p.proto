@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package p2p;
+option go_package = "./proto";
+
+service P2PNode {
+    rpc Handshake (HandshakeRequest) returns (HandshakeResponse);
+    rpc Ping (PingRequest) returns (PingResponse);
+    rpc Broadcast (BroadcastRequest) returns (BroadcastResponse);
+}
+
+message HandshakeRequest {
+    string node_id = 1;
+    string listen_addr = 2;
+}
+
+message HandshakeResponse {
+    string node_id = 1;
+    bool success = 2;
+}
+
+message PingRequest {
+    string message = 1;
+}
+
+message PingResponse {
+    string message = 1;
+}
+
+message BroadcastRequest {
+    string sender_id = 1;
+    string message = 2;
+}
+
+message BroadcastResponse {}
