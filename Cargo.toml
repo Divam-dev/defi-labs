@@ -1,0 +1,8 @@
+[package]
+name = "tokio_p2p"
+version = "0.1.0"
+edition = "2024"
+default-run = "tokio_p2p"
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
