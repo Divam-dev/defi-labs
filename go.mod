@@ -1,4 +1,4 @@
-module p2p-node
+module p2p-dht
 
 go 1.23.0
 

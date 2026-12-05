@@ -6,17 +6,21 @@ option go_package = "./proto";
 service P2PNode {
     rpc Handshake (HandshakeRequest) returns (HandshakeResponse);
     rpc Ping (PingRequest) returns (PingResponse);
-    rpc Broadcast (BroadcastRequest) returns (BroadcastResponse);
+    rpc FindNode (FindNodeRequest) returns (FindNodeResponse);
 }
 
 message HandshakeRequest {
-    string node_id = 1;
-    string listen_addr = 2;
+    bytes node_id = 1;
+    bytes public_key = 2;
+    string listen_addr = 3;
+    bytes signature = 4;
 }
 
 message HandshakeResponse {
-    string node_id = 1;
-    bool success = 2;
+    bytes node_id = 1;
+    bytes public_key = 2;
+    bytes signature = 3;
+    bool success = 4;
 }
 
 message PingRequest {
@@ -27,9 +31,15 @@ message PingResponse {
     string message = 1;
 }
 
-message BroadcastRequest {
-    string sender_id = 1;
-    string message = 2;
+message FindNodeRequest {
+    bytes target_id = 1;
 }
 
-message BroadcastResponse {}
+message FindNodeResponse {
+    repeated Peer nodes = 1;
+}
+
+message Peer {
+    bytes node_id = 1;
+    string address = 2;
+}
