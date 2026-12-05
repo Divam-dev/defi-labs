@@ -1,4 +1,4 @@
-module p2p-dht
+module raft-node
 
 go 1.23.0
 
