@@ -1,2 +1,3 @@
 *.exe
-/ipfs-backend
+/oracle-lab
+.env

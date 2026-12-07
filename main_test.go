@@ -1,273 +1,197 @@
 package main
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"database/sql"
-	"encoding/hex"
-	"encoding/json"
-	"io"
-	"mime/multipart"
+	"context"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"oracle-lab/oracle"
+
+	"github.com/ethereum/go-ethereum/accounts/abi/bind"
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/core/types"
+	"github.com/ethereum/go-ethereum/crypto"
+	"github.com/ethereum/go-ethereum/ethclient/simulated"
 )
 
-type memoryStore struct {
-	mu     sync.Mutex
-	nextID int
-	byID   map[int]FileRecord
-	byCID  map[string]int
+type stubNonceSource struct {
+	mu      sync.Mutex
+	pending uint64
 }
 
-func newMemoryStore() *memoryStore {
-	return &memoryStore{
-		nextID: 1,
-		byID:   make(map[int]FileRecord),
-		byCID:  make(map[string]int),
+func (s *stubNonceSource) PendingNonceAt(_ context.Context, _ common.Address) (uint64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pending, nil
+}
+
+func TestFetchBTCPriceFromBinanceMock(t *testing.T) {
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","price":"95432.78000000"}`))
+	}))
+	defer api.Close()
+
+	fetcher := NewPriceFetcher(api.URL)
+	priceInt, rawPrice, err := fetcher.FetchBTCPrice(context.Background())
+	if err != nil {
+		t.Fatalf("FetchBTCPrice failed: %v", err)
 	}
-}
-
-func (m *memoryStore) SaveOrGet(filename, cid string) (int, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if existingID, ok := m.byCID[cid]; ok {
-		return existingID, true, nil
+	if rawPrice != "95432.78000000" || priceInt.Cmp(big.NewInt(95433)) != 0 {
+		t.Fatalf("unexpected price: raw=%s int=%s", rawPrice, priceInt.String())
 	}
-	id := m.nextID
-	m.nextID++
-	m.byCID[cid] = id
-	m.byID[id] = FileRecord{ID: id, Filename: filename, CID: cid}
-	return id, false, nil
+	t.Logf("[binance-mock] raw=%s parsed_onchain=%s", rawPrice, priceInt.String())
 }
 
-func (m *memoryStore) GetByID(id int) (*FileRecord, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func TestNonceManagerConcurrency(t *testing.T) {
+	src := &stubNonceSource{pending: 5}
+	nm := NewNonceManager(src, common.HexToAddress("0x1234"))
 
-	rec, ok := m.byID[id]
-	if !ok {
-		return nil, sql.ErrNoRows
+	const workers = 10
+	results := make(chan uint64, workers)
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for i := 0; i < workers; i++ {
+		go func() {
+			defer wg.Done()
+			n, err := nm.Next(context.Background())
+			if err != nil {
+				t.Errorf("Next failed: %v", err)
+				return
+			}
+			results <- n
+		}()
 	}
-	return &rec, nil
-}
+	wg.Wait()
+	close(results)
 
-type mockIPFS struct {
-	mu     sync.Mutex
-	files  map[string][]byte
-	pinned map[string]bool
-	server *httptest.Server
-}
-
-func newMockIPFS() *mockIPFS {
-	m := &mockIPFS{
-		files:  make(map[string][]byte),
-		pinned: make(map[string]bool),
+	seen := make(map[uint64]bool)
+	for n := range results {
+		seen[n] = true
 	}
-
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/v0/add", func(w http.ResponseWriter, r *http.Request) {
-		file, header, err := r.FormFile("file")
-		if err != nil {
-			http.Error(w, "missing file", http.StatusBadRequest)
-			return
+	for expected := uint64(5); expected < 5+workers; expected++ {
+		if !seen[expected] {
+			t.Fatalf("missing nonce %d in concurrent allocation: %v", expected, seen)
 		}
-		defer file.Close()
-
-		data, err := io.ReadAll(file)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-
-		sum := sha256.Sum256(data)
-		cid := "Qm" + hex.EncodeToString(sum[:])[:44]
-
-		m.mu.Lock()
-		m.files[cid] = data
-		m.mu.Unlock()
-
-		_ = json.NewEncoder(w).Encode(IPFSResponse{
-			Name: header.Filename,
-			Hash: cid,
-			Size: "0",
-		})
-	})
-
-	mux.HandleFunc("/api/v0/cat", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		cid := r.URL.Query().Get("arg")
-
-		m.mu.Lock()
-		data, ok := m.files[cid]
-		m.mu.Unlock()
-		if !ok {
-			http.Error(w, "cid not found", http.StatusNotFound)
-			return
-		}
-		_, _ = w.Write(data)
-	})
-
-	mux.HandleFunc("/api/v0/pin/add", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-			return
-		}
-		cid := r.URL.Query().Get("arg")
-
-		m.mu.Lock()
-		if _, ok := m.files[cid]; !ok {
-			m.mu.Unlock()
-			http.Error(w, "cid not found", http.StatusNotFound)
-			return
-		}
-		m.pinned[cid] = true
-		m.mu.Unlock()
-
-		_ = json.NewEncoder(w).Encode(IPFSPinResponse{Pins: []string{cid}})
-	})
-
-	m.server = httptest.NewServer(mux)
-	return m
-}
-
-func uploadRequest(handler http.Handler, filename string, content []byte) *httptest.ResponseRecorder {
-	body := &bytes.Buffer{}
-	writer := multipart.NewWriter(body)
-	part, _ := writer.CreateFormFile("document", filename)
-	_, _ = part.Write(content)
-	_ = writer.Close()
-
-	req := httptest.NewRequest(http.MethodPost, "/upload", body)
-	req.Header.Set("Content-Type", writer.FormDataContentType())
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	return rec
-}
-
-func TestUploadAndDownloadFile(t *testing.T) {
-	ipfsMock := newMockIPFS()
-	defer ipfsMock.server.Close()
-
-	srv := NewServer(newMemoryStore(), NewIPFSClient(ipfsMock.server.URL), defaultIPFSGateway)
-	routes := srv.Routes()
-
-	payload := []byte("Hello Decentralized Storage via IPFS!")
-	uploadRec := uploadRequest(routes, "hello.txt", payload)
-	if uploadRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on upload, got %d: %s", uploadRec.Code, uploadRec.Body.String())
 	}
 
-	var upResp struct {
-		ID        int    `json:"id"`
-		CID       string `json:"cid"`
-		Duplicate bool   `json:"duplicate"`
+	src.mu.Lock()
+	src.pending = 42
+	src.mu.Unlock()
+	nm.Reset()
+
+	resynced, err := nm.Next(context.Background())
+	if err != nil {
+		t.Fatalf("Next after Reset failed: %v", err)
 	}
-	if err := json.NewDecoder(uploadRec.Body).Decode(&upResp); err != nil {
+	if resynced != 42 {
+		t.Fatalf("expected resynced nonce 42, got %d", resynced)
+	}
+	t.Logf("[nonce-manager] allocated 10 concurrent nonces (5..14), after reset=%d", resynced)
+}
+
+func TestOracleEndToEndSimulated(t *testing.T) {
+	ownerKey, err := crypto.GenerateKey()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if upResp.ID != 1 || upResp.Duplicate || upResp.CID == "" {
-		t.Fatalf("unexpected upload response: %+v", upResp)
+	userKey, err := crypto.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("[upload] id=%d cid=%s duplicate=%v", upResp.ID, upResp.CID, upResp.Duplicate)
 
-	getReq := httptest.NewRequest(http.MethodGet, "/file?id=1", nil)
-	getRec := httptest.NewRecorder()
-	routes.ServeHTTP(getRec, getReq)
-	if getRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on download, got %d", getRec.Code)
+	ownerAddr := crypto.PubkeyToAddress(ownerKey.PublicKey)
+	userAddr := crypto.PubkeyToAddress(userKey.PublicKey)
+	balance := new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18))
+
+	backend := simulated.NewBackend(types.GenesisAlloc{
+		ownerAddr: {Balance: balance},
+		userAddr:  {Balance: balance},
+	})
+	defer func() { _ = backend.Close() }()
+
+	client := backend.Client()
+	ctx := context.Background()
+	chainID, err := client.ChainID(ctx)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !bytes.Equal(getRec.Body.Bytes(), payload) {
-		t.Fatalf("downloaded bytes mismatch: got %q", getRec.Body.String())
+
+	ownerAuth, err := bind.NewKeyedTransactorWithChainID(ownerKey, chainID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if gotCID := getRec.Header().Get("X-IPFS-CID"); gotCID != upResp.CID {
-		t.Fatalf("expected X-IPFS-CID=%s, got %s", upResp.CID, gotCID)
+	contractAddr, _, contract, err := oracle.DeployOracle(ownerAuth, client)
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Logf("[download] id=1 cid=%s bytes=%d body=%q", upResp.CID, getRec.Body.Len(), getRec.Body.String())
+	backend.Commit()
+
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","price":"95432.78000000"}`))
+	}))
+	defer api.Close()
+
+	svc, err := NewOracleService(client, contractAddr, ownerKey, chainID, NewPriceFetcher(api.URL))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	userAuth, err := bind.NewKeyedTransactorWithChainID(userKey, chainID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := contract.RequestPriceUpdate(userAuth); err != nil {
+		t.Fatal(err)
+	}
+	backend.Commit()
+
+	if err := svc.sendPriceToContract(ctx, "event:simulated"); err != nil {
+		t.Fatalf("sendPriceToContract failed: %v", err)
+	}
+	backend.Commit()
+
+	storedPrice, err := contract.BtcPrice(&bind.CallOpts{Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if storedPrice.Cmp(big.NewInt(95433)) != 0 {
+		t.Fatalf("expected on-chain btcPrice 95433, got %s", storedPrice.String())
+	}
+
+	iter, err := contract.FilterPriceUpdated(&bind.FilterOpts{Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer iter.Close()
+	if !iter.Next() || iter.Event.NewPrice.Cmp(big.NewInt(95433)) != 0 {
+		t.Fatalf("expected PriceUpdated event with 95433")
+	}
+	t.Logf("[simulated-e2e] contract=%s onchain_btcPrice=%s timestamp=%s", contractAddr.Hex(), storedPrice.String(), iter.Event.Timestamp.String())
 }
 
-func TestDuplicateUploadReturnsExistingID(t *testing.T) {
-	ipfsMock := newMockIPFS()
-	defer ipfsMock.server.Close()
+func TestPeriodicTickerTriggersUpdates(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var ticks atomic.Int32
 
-	srv := NewServer(newMemoryStore(), NewIPFSClient(ipfsMock.server.URL), defaultIPFSGateway)
-	routes := srv.Routes()
-	content := []byte("identical content produces identical CID")
+	startPeriodicUpdater(ctx, 20*time.Millisecond, func(_ context.Context) {
+		ticks.Add(1)
+	})
 
-	first := uploadRequest(routes, "first.txt", content)
-	second := uploadRequest(routes, "renamed.txt", content)
-	if first.Code != http.StatusOK || second.Code != http.StatusOK {
-		t.Fatalf("expected 200 on both uploads, got %d and %d", first.Code, second.Code)
+	time.Sleep(85 * time.Millisecond)
+	cancel()
+	countAtCancel := ticks.Load()
+	if countAtCancel < 3 {
+		t.Fatalf("expected at least 3 periodic ticks, got %d", countAtCancel)
 	}
 
-	var r1, r2 struct {
-		ID        int    `json:"id"`
-		CID       string `json:"cid"`
-		Duplicate bool   `json:"duplicate"`
+	time.Sleep(40 * time.Millisecond)
+	if afterStop := ticks.Load(); afterStop > countAtCancel+1 {
+		t.Fatalf("ticker kept firing after cancel: before=%d after=%d", countAtCancel, afterStop)
 	}
-	_ = json.NewDecoder(first.Body).Decode(&r1)
-	_ = json.NewDecoder(second.Body).Decode(&r2)
-
-	if r1.CID != r2.CID || r1.ID != r2.ID || r1.Duplicate || !r2.Duplicate {
-		t.Fatalf("duplicate deduplication failed: r1=%+v r2=%+v", r1, r2)
-	}
-	t.Logf("[deduplicate] cid=%s first_id=%d second_id=%d duplicate=%v", r2.CID, r1.ID, r2.ID, r2.Duplicate)
-}
-
-func TestPinEndpoint(t *testing.T) {
-	ipfsMock := newMockIPFS()
-	defer ipfsMock.server.Close()
-
-	srv := NewServer(newMemoryStore(), NewIPFSClient(ipfsMock.server.URL), defaultIPFSGateway)
-	routes := srv.Routes()
-
-	upRec := uploadRequest(routes, "pinme.txt", []byte("pin this content"))
-	var upResp struct {
-		CID string `json:"cid"`
-	}
-	_ = json.NewDecoder(upRec.Body).Decode(&upResp)
-
-	pinReq := httptest.NewRequest(http.MethodPost, "/pin?cid="+upResp.CID, nil)
-	pinRec := httptest.NewRecorder()
-	routes.ServeHTTP(pinRec, pinReq)
-	if pinRec.Code != http.StatusOK {
-		t.Fatalf("expected 200 on pin, got %d: %s", pinRec.Code, pinRec.Body.String())
-	}
-
-	var pinResp struct {
-		CID    string   `json:"cid"`
-		Pins   []string `json:"pins"`
-		Status string   `json:"status"`
-	}
-	_ = json.NewDecoder(pinRec.Body).Decode(&pinResp)
-	if pinResp.Status != "pinned" || len(pinResp.Pins) != 1 || pinResp.Pins[0] != upResp.CID {
-		t.Fatalf("unexpected pin response: %+v", pinResp)
-	}
-	t.Logf("[pin] cid=%s status=%s pins=%v", pinResp.CID, pinResp.Status, pinResp.Pins)
-}
-
-func TestDownloadNotFoundAndInvalidID(t *testing.T) {
-	ipfsMock := newMockIPFS()
-	defer ipfsMock.server.Close()
-
-	srv := NewServer(newMemoryStore(), NewIPFSClient(ipfsMock.server.URL), defaultIPFSGateway)
-	routes := srv.Routes()
-
-	badRec := httptest.NewRecorder()
-	routes.ServeHTTP(badRec, httptest.NewRequest(http.MethodGet, "/file?id=abc", nil))
-	if badRec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 for invalid id, got %d", badRec.Code)
-	}
-
-	missingRec := httptest.NewRecorder()
-	routes.ServeHTTP(missingRec, httptest.NewRequest(http.MethodGet, "/file?id=999", nil))
-	if missingRec.Code != http.StatusNotFound {
-		t.Fatalf("expected 404 for missing id, got %d", missingRec.Code)
-	}
-	t.Logf("[errors] invalid_id=%d missing_id=%d", badRec.Code, missingRec.Code)
+	t.Logf("[periodic-ticker] ticks=%d stopped cleanly on cancel", countAtCancel)
 }
