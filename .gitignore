@@ -1,3 +1,2 @@
 *.exe
-/oracle-lab
-.env
+/edge-gateway

@@ -1,197 +1,131 @@
 package main
 
 import (
-	"context"
-	"math/big"
-	"net/http"
-	"net/http/httptest"
+	"crypto/ed25519"
+	"crypto/rand"
+	"fmt"
+	"math"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
-
-	"oracle-lab/oracle"
-
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
-	"github.com/ethereum/go-ethereum/common"
-	"github.com/ethereum/go-ethereum/core/types"
-	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/ethereum/go-ethereum/ethclient/simulated"
 )
 
-type stubNonceSource struct {
-	mu      sync.Mutex
-	pending uint64
-}
+func TestTrimmedWeightedMeanFiltersOutliersAndWeightsTrust(t *testing.T) {
+	signals := []IoTSignal{
+		{DeviceID: "s1", Value: 20.0, TrustScore: 0.2},
+		{DeviceID: "s2", Value: 21.0, TrustScore: 0.2},
+		{DeviceID: "s3", Value: 22.0, TrustScore: 1.0},
+		{DeviceID: "s4", Value: 23.0, TrustScore: 1.0},
+		{DeviceID: "bad-low", Value: -500.0, TrustScore: 1.0},
+		{DeviceID: "bad-high", Value: 9999.0, TrustScore: 1.0},
+	}
 
-func (s *stubNonceSource) PendingNonceAt(_ context.Context, _ common.Address) (uint64, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.pending, nil
-}
-
-func TestFetchBTCPriceFromBinanceMock(t *testing.T) {
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","price":"95432.78000000"}`))
-	}))
-	defer api.Close()
-
-	fetcher := NewPriceFetcher(api.URL)
-	priceInt, rawPrice, err := fetcher.FetchBTCPrice(context.Background())
+	// Trimming 20% of 6 elements drops 1 from each side (-500 and 9999).
+	got, trimmed, err := calculateTrimmedWeightedMean(signals, 0.20)
 	if err != nil {
-		t.Fatalf("FetchBTCPrice failed: %v", err)
+		t.Fatalf("calculateTrimmedWeightedMean failed: %v", err)
 	}
-	if rawPrice != "95432.78000000" || priceInt.Cmp(big.NewInt(95433)) != 0 {
-		t.Fatalf("unexpected price: raw=%s int=%s", rawPrice, priceInt.String())
+	if trimmed != 2 {
+		t.Fatalf("expected 2 trimmed outliers, got %d", trimmed)
 	}
-	t.Logf("[binance-mock] raw=%s parsed_onchain=%s", rawPrice, priceInt.String())
+
+	expected := (20.0*0.2 + 21.0*0.2 + 22.0*1.0 + 23.0*1.0) / (0.2 + 0.2 + 1.0 + 1.0)
+	if math.Abs(got-expected) > 1e-6 {
+		t.Fatalf("expected %.6f, got %.6f", expected, got)
+	}
+	t.Logf("[trimmed-weighted] trimmed=%d result=%.4f (expected=%.4f)", trimmed, got, expected)
 }
 
-func TestNonceManagerConcurrency(t *testing.T) {
-	src := &stubNonceSource{pending: 5}
-	nm := NewNonceManager(src, common.HexToAddress("0x1234"))
+func TestChannelListenerConcurrentIngestion(t *testing.T) {
+	gw, err := NewGateway("Test-Gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	const workers = 10
-	results := make(chan uint64, workers)
+	ch := make(chan IoTSignal, 64)
+	go gw.RunListener(ch)
+
+	const producers = 100
 	var wg sync.WaitGroup
-	wg.Add(workers)
-	for i := 0; i < workers; i++ {
-		go func() {
+	wg.Add(producers)
+	for i := 0; i < producers; i++ {
+		go func(id int) {
 			defer wg.Done()
-			n, err := nm.Next(context.Background())
-			if err != nil {
-				t.Errorf("Next failed: %v", err)
-				return
+			ch <- IoTSignal{
+				DeviceID:   fmt.Sprintf("dev-%d", id),
+				Value:      25.0,
+				TrustScore: 0.8,
+				Timestamp:  time.Now().Unix(),
 			}
-			results <- n
-		}()
+		}(i)
 	}
 	wg.Wait()
-	close(results)
+	close(ch)
+	<-gw.Done()
 
-	seen := make(map[uint64]bool)
-	for n := range results {
-		seen[n] = true
-	}
-	for expected := uint64(5); expected < 5+workers; expected++ {
-		if !seen[expected] {
-			t.Fatalf("missing nonce %d in concurrent allocation: %v", expected, seen)
-		}
-	}
-
-	src.mu.Lock()
-	src.pending = 42
-	src.mu.Unlock()
-	nm.Reset()
-
-	resynced, err := nm.Next(context.Background())
+	payload, err := gw.ProcessBatch()
 	if err != nil {
-		t.Fatalf("Next after Reset failed: %v", err)
+		t.Fatalf("ProcessBatch failed: %v", err)
 	}
-	if resynced != 42 {
-		t.Fatalf("expected resynced nonce 42, got %d", resynced)
+	if payload.DeviceCount != producers || math.Abs(payload.AggValue-25.0) > 1e-6 {
+		t.Fatalf("unexpected batch payload: %+v", payload)
 	}
-	t.Logf("[nonce-manager] allocated 10 concurrent nonces (5..14), after reset=%d", resynced)
+	if !VerifyPayload(payload, gw.PublicKey) {
+		t.Fatalf("expected valid signature on batch payload")
+	}
+	t.Logf("[channel-listener] ingested=%d agg=%.2f sig_valid=true", payload.DeviceCount, payload.AggValue)
 }
 
-func TestOracleEndToEndSimulated(t *testing.T) {
-	ownerKey, err := crypto.GenerateKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	userKey, err := crypto.GenerateKey()
+func TestVerifyPayloadValidTamperedAndWrongKey(t *testing.T) {
+	gw, err := NewGateway("Sign-Gateway")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ownerAddr := crypto.PubkeyToAddress(ownerKey.PublicKey)
-	userAddr := crypto.PubkeyToAddress(userKey.PublicKey)
-	balance := new(big.Int).Mul(big.NewInt(10), big.NewInt(1e18))
+	ch := make(chan IoTSignal, 4)
+	go gw.RunListener(ch)
+	ch <- IoTSignal{DeviceID: "s1", Value: 42.5, TrustScore: 1.0, Timestamp: 100}
+	close(ch)
+	<-gw.Done()
 
-	backend := simulated.NewBackend(types.GenesisAlloc{
-		ownerAddr: {Balance: balance},
-		userAddr:  {Balance: balance},
-	})
-	defer func() { _ = backend.Close() }()
-
-	client := backend.Client()
-	ctx := context.Background()
-	chainID, err := client.ChainID(ctx)
+	payload, err := gw.ProcessBatch()
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ownerAuth, err := bind.NewKeyedTransactorWithChainID(ownerKey, chainID)
+	if !VerifyPayload(payload, gw.PublicKey) {
+		t.Fatalf("expected valid payload signature")
+	}
+
+	tampered := *payload
+	tampered.AggValue = 100.0
+	if VerifyPayload(&tampered, gw.PublicKey) {
+		t.Fatalf("expected tampered payload verification to fail")
+	}
+
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	contractAddr, _, contract, err := oracle.DeployOracle(ownerAuth, client)
-	if err != nil {
-		t.Fatal(err)
+	if VerifyPayload(payload, otherPub) {
+		t.Fatalf("expected verification with wrong public key to fail")
 	}
-	backend.Commit()
-
-	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"symbol":"BTCUSDT","price":"95432.78000000"}`))
-	}))
-	defer api.Close()
-
-	svc, err := NewOracleService(client, contractAddr, ownerKey, chainID, NewPriceFetcher(api.URL))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	userAuth, err := bind.NewKeyedTransactorWithChainID(userKey, chainID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := contract.RequestPriceUpdate(userAuth); err != nil {
-		t.Fatal(err)
-	}
-	backend.Commit()
-
-	if err := svc.sendPriceToContract(ctx, "event:simulated"); err != nil {
-		t.Fatalf("sendPriceToContract failed: %v", err)
-	}
-	backend.Commit()
-
-	storedPrice, err := contract.BtcPrice(&bind.CallOpts{Context: ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if storedPrice.Cmp(big.NewInt(95433)) != 0 {
-		t.Fatalf("expected on-chain btcPrice 95433, got %s", storedPrice.String())
-	}
-
-	iter, err := contract.FilterPriceUpdated(&bind.FilterOpts{Context: ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer iter.Close()
-	if !iter.Next() || iter.Event.NewPrice.Cmp(big.NewInt(95433)) != 0 {
-		t.Fatalf("expected PriceUpdated event with 95433")
-	}
-	t.Logf("[simulated-e2e] contract=%s onchain_btcPrice=%s timestamp=%s", contractAddr.Hex(), storedPrice.String(), iter.Event.Timestamp.String())
+	t.Logf("[verify-payload] original=true tampered=false wrong_key=false")
 }
 
-func TestPeriodicTickerTriggersUpdates(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	var ticks atomic.Int32
-
-	startPeriodicUpdater(ctx, 20*time.Millisecond, func(_ context.Context) {
-		ticks.Add(1)
-	})
-
-	time.Sleep(85 * time.Millisecond)
-	cancel()
-	countAtCancel := ticks.Load()
-	if countAtCancel < 3 {
-		t.Fatalf("expected at least 3 periodic ticks, got %d", countAtCancel)
+func TestProcessBatchEmptyReturnsError(t *testing.T) {
+	gw, err := NewGateway("Empty-Gateway")
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	time.Sleep(40 * time.Millisecond)
-	if afterStop := ticks.Load(); afterStop > countAtCancel+1 {
-		t.Fatalf("ticker kept firing after cancel: before=%d after=%d", countAtCancel, afterStop)
+	ch := make(chan IoTSignal)
+	go gw.RunListener(ch)
+	close(ch)
+	<-gw.Done()
+
+	if _, err := gw.ProcessBatch(); err == nil {
+		t.Fatalf("expected error on empty batch")
 	}
-	t.Logf("[periodic-ticker] ticks=%d stopped cleanly on cancel", countAtCancel)
+	t.Logf("[empty-batch] returned expected error on empty signal buffer")
 }
