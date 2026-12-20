@@ -1,0 +1,21 @@
+id,text,manual_label
+1,"Keep your voice down, stranger. The city watch checks every wagon after sundown, and I have no wish to spend the night in the cells.",dialogue
+2,"I forged that blade for your father twenty winters ago, so do not tell me how to temper steel. Bring me three bars of bog iron and I will mend the hilt.",dialogue
+3,"Wait—did you hear that scraping behind the chapel wall? Stay close to the torchlight until we see what is moving in the dark.",dialogue
+4,"You have done enough for this village, traveler. Take the ferryman's token before the river freezes over.",dialogue
+5,"If the council refuses to open the granaries, my men will march at dawn. Tell the magistrate he has until the evening bell.",dialogue
+6,"Press on without me—my leg is twisted bad. Check the watchtower journal; the commander left the pass code inside.",dialogue
+7,"Press and hold [E] to salvage spare parts from broken machinery. Unsaved changes to your loadout will be lost if you exit now.",ui
+8,"Graphics preset updated to High. Restart the game client for shadow resolution and texture streaming changes to take effect.",ui
+9,"Inventory full: drop or dismantle at least one item before looting the chest. Quick-sort items by weight using [R].",ui
+10,"Connection to the matchmaking server timed out (Error 408). Check your network cable or switch to Offline Solo Mode from the main menu.",ui
+11,"Controller battery is low. Rebind sprint and dodge actions anytime under Settings > Controls > Combat.",ui
+12,"Warning: entering the Sunken Vault starts the final chapter and disables fast travel until the mission is completed. Continue anyway?",ui
+13,"Ashen Lantern of Valen: A tarnished brass lamp carried by border scouts during the Frost Siege. Grants +15% frost resistance while equipped in dark caverns.",lore
+14,"Codex Entry — The Salt Guild: Founded after the collapse of the eastern ports, the guild controls every caravan route across the dry basin through strict debt ledgers.",lore
+15,"Silverleaf Salve: Crushed alpine petals steeped in resin. Restores 45 health over six seconds and clears minor poison effects.",lore
+16,"Quest Log — Echoes Under the Mill: Rumors in Redbrook claim that old miners sealed a flooded shaft beneath the waterwheel after discovering an inscription in an unknown script.",lore
+17,"Vowbreaker Dagger: 'Never swear an oath you intend to keep.' Once wielded by a disgraced court envoy, its serrated edge deals bonus critical damage from stealth.",lore
+18,"The northern gate is sealed until the bells stop ringing.",unclear
+19,"No turning back once you step past the threshold.",unclear
+20,"Three charges remaining. Restore power before the barrier collapses.",unclear

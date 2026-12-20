@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "label": {"enum": ["dialogue", "ui", "lore", "unclear"]},
+    "evidence": {"type": "string", "minLength": 1}
+  },
+  "required": ["label", "evidence"],
+  "additionalProperties": false
+}
